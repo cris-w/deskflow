@@ -8,6 +8,7 @@
 #include "platform/OSXKeyState.h"
 #include "arch/Arch.h"
 #include "base/Log.h"
+#include "common/Settings.h"
 #include "platform/OSXMediaKeySupport.h"
 #include "platform/OSXUchrKeyResource.h"
 
@@ -201,6 +202,7 @@ void OSXKeyState::init()
   m_altPressed = false;
   m_superPressed = false;
   m_capsPressed = false;
+  m_imeSwitchOnCapsLock = Settings::value(Settings::Client::MacImeSwitchOnCapsLock).toBool();
 
   // build virtual key map
   for (size_t i = 0; i < sizeof(s_controlKeys) / sizeof(s_controlKeys[0]); ++i) {
@@ -627,6 +629,17 @@ void OSXKeyState::fakeKey(const Keystroke &keystroke)
         client
     );
 
+    // Treat Caps Lock as an input-source rotation key when configured.
+    // Synthesised Caps Lock doesn't reach macOS's built-in "Caps Lock for IME"
+    // tap-detector, so we drive TIS directly. Suppress the keystroke so it
+    // doesn't also toggle the secondary's Caps Lock state.
+    if (m_imeSwitchOnCapsLock && virtualKey == s_capsLockVK) {
+      if (keyDown) {
+        cycleInputSource();
+      }
+      break;
+    }
+
     setKeyboardModifiers(virtualKey, keyDown);
     if (postHIDVirtualKey(virtualKey, keyDown) != KERN_SUCCESS) {
       LOG_WARN("fail to post hid event");
@@ -924,6 +937,56 @@ void OSXKeyState::setGroup(int32_t group)
   // event could be applied before the keyboard layout would
   // actually be changed.
   Arch::sleep(.01);
+}
+
+void OSXKeyState::cycleInputSource()
+{
+  if (!m_groups.get()) {
+    LOG_WARN("no input source list available; cannot cycle");
+    return;
+  }
+  const CFIndex count = CFArrayGetCount(m_groups.get());
+  if (count <= 1) {
+    return;
+  }
+
+  // Find the current input source's index in m_groups by ID.
+  CFIndex curIndex = -1;
+  {
+    std::lock_guard<std::mutex> lock(g_tisMutex);
+    AutoTISInputSourceRef current(TISCopyCurrentKeyboardInputSource(), CFRelease);
+    if (current) {
+      CFStringRef curID = (CFStringRef)TISGetInputSourceProperty(current.get(), kTISPropertyInputSourceID);
+      for (CFIndex i = 0; i < count; ++i) {
+        auto src = (TISInputSourceRef)CFArrayGetValueAtIndex(m_groups.get(), i);
+        CFStringRef id = (CFStringRef)TISGetInputSourceProperty(src, kTISPropertyInputSourceID);
+        if (curID && id && CFStringCompare(curID, id, 0) == kCFCompareEqualTo) {
+          curIndex = i;
+          break;
+        }
+      }
+    }
+  }
+
+  // Try each subsequent source in rotation, stopping at the first selectable one.
+  for (CFIndex step = 1; step <= count; ++step) {
+    const CFIndex idx = (curIndex + step) % count;
+    auto target = (TISInputSourceRef)CFArrayGetValueAtIndex(m_groups.get(), idx);
+    if (!target) {
+      continue;
+    }
+    OSStatus rc = noErr;
+    {
+      std::lock_guard<std::mutex> lock(g_tisMutex);
+      rc = TISSelectInputSource(target);
+    }
+    if (rc == noErr) {
+      LOG_VERBOSE("input source rotated to index %ld", (long)idx);
+      return;
+    }
+    LOG_DEBUG("input source at %ld not selectable (%d), trying next", (long)idx, (int)rc);
+  }
+  LOG_WARN("no selectable input source found while cycling");
 }
 
 void OSXKeyState::adjustAltGrModifier(const KeyIDs &ids, KeyModifierMask *mask, bool isCommand) const

@@ -36,6 +36,7 @@
 #include <AppKit/NSEvent.h>
 #include <AvailabilityMacros.h>
 #include <IOKit/hidsystem/event_status_driver.h>
+#include <algorithm>
 #include <dispatch/dispatch.h>
 #include <libproc.h>
 #include <mach-o/dyld.h>
@@ -113,6 +114,9 @@ OSXScreen::OSXScreen(IEventQueue *events, bool isPrimary, bool enableLangSync)
   if (!updateScreenShape(m_displayID, 0)) {
     throw DisplayInvalidException("failed to initialize screen shape");
   }
+
+  // client-side mouse motion scale, clamped to a sane range.
+  m_mouseScale = std::clamp(Settings::value(Settings::Client::MouseScale).toDouble(), 0.1, 10.0);
 
   try {
     m_screensaver = new OSXScreenSaver(m_events, getEventTarget());
@@ -561,10 +565,20 @@ void OSXScreen::fakeMouseButton(ButtonID id, bool press)
 
 void OSXScreen::fakeMouseMove(int32_t x, int32_t y)
 {
-  // synthesize event
   CGPoint pos;
   pos.x = x;
   pos.y = y;
+
+  // Apply client-side speed scaling on the secondary by converting the absolute
+  // target into a scaled delta from the last known cursor position. Skip on the
+  // primary so cursor centering on leave stays exact.
+  if (!m_isPrimary && m_mouseScale != 1.0 && m_cursorPosValid) {
+    const double dx = static_cast<double>(x - m_xCursor);
+    const double dy = static_cast<double>(y - m_yCursor);
+    pos.x = m_xCursor + dx * m_mouseScale;
+    pos.y = m_yCursor + dy * m_mouseScale;
+  }
+
   postMouseEvent(pos);
 
   // save new cursor position
@@ -585,12 +599,19 @@ void OSXScreen::fakeMouseRelativeMove(int32_t dx, int32_t dy) const
   CGPoint oldPos = CGEventGetLocation(event);
   CFRelease(event);
 
+  double scaledDx = dx;
+  double scaledDy = dy;
+  if (!m_isPrimary && m_mouseScale != 1.0) {
+    scaledDx *= m_mouseScale;
+    scaledDy *= m_mouseScale;
+  }
+
   // synthesize event
   CGPoint pos;
   m_xCursor = static_cast<int32_t>(oldPos.x);
   m_yCursor = static_cast<int32_t>(oldPos.y);
-  pos.x = oldPos.x + dx;
-  pos.y = oldPos.y + dy;
+  pos.x = oldPos.x + scaledDx;
+  pos.y = oldPos.y + scaledDy;
   postMouseEvent(pos);
 
   // we now assume we don't know the current cursor position

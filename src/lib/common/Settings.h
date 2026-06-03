@@ -39,6 +39,8 @@ public:
     inline static const auto InvertXScroll = QStringLiteral("client/invertXScroll");
     inline static const auto YScrollScale = QStringLiteral("client/yScrollScale");
     inline static const auto XScrollScale = QStringLiteral("client/xScrollScale");
+    inline static const auto MouseScale = QStringLiteral("client/mouseScale");
+    inline static const auto MacImeSwitchOnCapsLock = QStringLiteral("client/macImeSwitchOnCapsLock");
     inline static const auto LanguageSync = QStringLiteral("client/languageSync");
     inline static const auto RemoteHost = QStringLiteral("client/remoteHost");
     inline static const auto XdpRestoreToken = QStringLiteral("client/xdpRestoreToken");
@@ -197,6 +199,8 @@ private:
     , Settings::Client::RemoteHost
     , Settings::Client::YScrollScale
     , Settings::Client::XScrollScale
+    , Settings::Client::MouseScale
+    , Settings::Client::MacImeSwitchOnCapsLock
     , Settings::Client::XdpRestoreToken
     , Settings::Core::CoreMode
     , Settings::Core::Interface
@@ -261,6 +265,7 @@ private:
     , Settings::Server::ExternalConfig
     , Settings::Client::InvertYScroll
     , Settings::Client::InvertXScroll
+    , Settings::Client::MacImeSwitchOnCapsLock
     , Settings::Log::ToFile
     , Settings::Log::GuiDebug
   };

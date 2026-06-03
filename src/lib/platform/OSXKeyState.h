@@ -106,6 +106,10 @@ private:
   // Change active keyboard group to group
   void setGroup(int32_t group);
 
+  // Rotate the system input source to the next enabled one.
+  // Used by the client-side Caps Lock IME-switch shortcut.
+  void cycleInputSource();
+
   // Send an event for the given modifier key
   void handleModifierKey(void *target, uint32_t virtualKey, KeyID id, bool down, KeyModifierMask newMask);
 
@@ -162,4 +166,8 @@ private:
   bool m_altPressed;
   bool m_superPressed;
   bool m_capsPressed;
+
+  // When true, a Caps Lock keystroke received from the server rotates
+  // the local input source instead of toggling Caps Lock.
+  bool m_imeSwitchOnCapsLock = false;
 };
